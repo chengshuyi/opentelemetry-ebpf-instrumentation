@@ -101,7 +101,7 @@ func newWatcherKubeEnricher(
 	}
 }
 
-func (wk *watcherKubeEnricher) ID() string { return "unique-watcher-kube-enricher-id" }
+func (wk *watcherKubeEnricher) ID() string { return fmt.Sprintf("watcher-kube-enricher-%p", wk) }
 
 // On is invoked every time an object metadata instance is stored or deleted in the
 // kube.Store. It just enqueues the event for asynchronous handling in the enrich main loop,

@@ -23,9 +23,64 @@ import (
 	"go.opentelemetry.io/obi/pkg/export/instrumentations"
 	"go.opentelemetry.io/obi/pkg/export/otel/otelcfg"
 	"go.opentelemetry.io/obi/pkg/obi"
+	"go.opentelemetry.io/obi/pkg/pipe/global"
 	"go.opentelemetry.io/obi/pkg/pipe/msg"
 	"go.opentelemetry.io/obi/pkg/transform"
 )
+
+func TestWatchConfigApplicationPipeline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		process bool
+		traces  bool
+		version string
+		noPath  bool
+		want    bool
+	}{
+		{name: "process-only", process: true, version: configVersionV2, want: true},
+		{name: "process-with-traces", process: true, traces: true, version: configVersionV2, want: true},
+		{name: "legacy-request-selection", version: configVersionV2, want: true},
+		{name: "v1", version: configVersionV1},
+		{name: "no-file", version: configVersionV2, noPath: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(`file_format: "1.0"
+extensions:
+  obi:
+    version: "2.0"
+    capture:
+      process_events:
+        enabled: true
+      policy:
+        default_action: exclude
+      rules:
+        - action: include
+          match:
+            process:
+              exe_path_glob: ["/bin/worker"]
+`)
+			cfg, version, err := loadConfigReader(bytes.NewReader(data))
+			require.NoError(t, err)
+			require.Equal(t, configVersionV2, version)
+			cfg.ProcessEvents.Enabled = tc.process
+			if tc.traces {
+				cfg.Traces.TracesEndpoint = "http://localhost:4317"
+			}
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(path, data, 0o600))
+			if tc.noPath {
+				path = ""
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			info := &global.ContextInfo{}
+			for _, opt := range watchConfig(ctx, tc.version, &path, data, cfg) {
+				opt(info)
+			}
+			require.Equal(t, tc.want, info.CriteriaUpdates != nil)
+		})
+	}
+}
 
 func TestLoadConfigV2Standalone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config-v2.yaml")

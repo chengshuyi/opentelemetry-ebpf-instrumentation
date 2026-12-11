@@ -17,6 +17,19 @@ type yamlFile struct {
 	Instrument GlobDefinitionCriteria  `yaml:"instrument"`
 }
 
+func TestSelectorsDoNotSerializeProcessEvents(t *testing.T) {
+	for _, selector := range []Selector{
+		&GlobAttributes{Path: NewGlob("worker")},
+		&RegexSelector{Path: NewRegexp("worker")},
+	} {
+		data, err := yaml.Marshal(selector)
+		require.NoError(t, err)
+		require.NotContains(t, string(data), "application:")
+		require.NotContains(t, string(data), "process_events:")
+		require.NotContains(t, string(data), "capture:")
+	}
+}
+
 func TestYAMLParse_PathRegexp(t *testing.T) {
 	inputFile := `
 services:

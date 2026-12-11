@@ -93,6 +93,15 @@ func loadConfigReader(file io.Reader) (*obi.Config, string, error) {
 	return config, configVersionV1, nil
 }
 
+func watchConfig(ctx context.Context, version string, path *string, data []byte, cfg *obi.Config) []instrumenter.Option {
+	if version != configVersionV2 || path == nil || *path == "" || (!cfg.ApplicationPipelineEnabled(false) && !cfg.ProcessEvents.Enabled) {
+		return nil
+	}
+	updater := discover.NewCriteriaUpdater(cfg)
+	go configwatch.Watch(ctx, *path, data, updater.Update)
+	return []instrumenter.Option{instrumenter.WithCriteriaUpdater(updater)}
+}
+
 func main() {
 	if handled, exitCode := configcmd.MaybeRun(os.Args[1:], os.Stdout, os.Stderr); handled {
 		if exitCode != configcmd.ExitSuccess {
@@ -169,12 +178,7 @@ func main() {
 	// We must register the hook before we launch the pipe build, otherwise we won't clean up if the
 	// child process isn't found.
 	ctx, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGINT, syscall.SIGTERM)
-	var opts []instrumenter.Option
-	if configVersion == configVersionV2 && configPath != nil && *configPath != "" && config.Enabled(obi.FeatureAppO11y) {
-		updater := discover.NewCriteriaUpdater(config)
-		opts = append(opts, instrumenter.WithCriteriaUpdater(updater))
-		go configwatch.Watch(ctx, *configPath, configData, updater.Update)
-	}
+	opts := watchConfig(ctx, configVersion, configPath, configData, config)
 	var runErr error
 	if configVersion == configVersionV2 {
 		selection := instrumentations.NewMetricInstrumentationSelection(config.OTELMetrics.Instrumentations)
